@@ -19,7 +19,7 @@
 --           Ctrl+Shift+F6  send the box (no-op if it's closed)   F7 correction (stop the countdown)
 -- The ring's top slots must match service/ring.py (TOP).
 
-local VERSION = "0.6.4"
+local VERSION = "0.6.5"
 local DEFAULTS = { countdown = 2.0, mode = "countdown", channel = { type = "SAY", sector = 1 }, whispers = {}, recent = {},
                    pos = "right", button = "R4" }
 local TOP = { "Say", "Party", "Guild", "Whisper", "Friends", "Recent", "World", "Options" }  -- = service/ring.py
@@ -70,7 +70,7 @@ end
 local function short(name) return name and (Ambiguate and Ambiguate(name, "none") or name:gsub("%-.*", "")) end
 
 local function remember(list, name)            -- newest first, no duplicates, no self
-  name = short(name)
+  if not (name and name:find("^bn:")) then name = short(name) end   -- "bn:BattleTag#1234" = a Battle.net friend
   if not name or name == "" or name == UnitName("player") then return end
   for i = #list, 1, -1 do if list[i] == name then table.remove(list, i) end end
   table.insert(list, 1, name)
@@ -141,8 +141,27 @@ local function peopleList(list)
   return out
 end
 
+-- Battle.net friends in the whisper history are kept as "bn:BattleTag#1234" (their account ID changes between sessions)
+-- and found again in the friends list when the menu opens: a pick sends a Battle.net whisper, like WoW's own reply.
+local function bnFriend(tag)
+  for i = 1, (BNGetNumFriends and BNGetNumFriends() or 0) do
+    local acc = C_BattleNet and C_BattleNet.GetFriendAccountInfo and C_BattleNet.GetFriendAccountInfo(i)
+    if acc and acc.battleTag == tag then return acc end
+  end
+end
+
+local function bnItem(entry)
+  local tag = entry:sub(4)
+  local acc = bnFriend(tag)
+  local name = acc and acc.accountName and acc.accountName ~= "" and acc.accountName or tag
+  name = name:gsub("#%d+$", "")
+  if not acc then return { name, { type = "BN_WHISPER", label = name }, true } end   -- no longer a friend: greyed
+  return { name, { type = "BN_WHISPER", target = acc.bnetAccountID, label = name }, not acc.isOnline }
+end
+
 -- Whisper sub-ring: a targeted player you can whisper takes slot 1 while targeted (not saved: it only joins the
--- whisper history once you actually whisper them), then the usual whisper history.
+-- whisper history once you actually whisper them), then the usual whisper history (characters and Battle.net
+-- friends, newest first, whoever started it).
 local function whisperList()
   local out, first = {}, nil
   if UnitExists("target") and UnitIsPlayer("target") and not UnitIsUnit("target", "player")
@@ -151,7 +170,9 @@ local function whisperList()
     table.insert(out, { short(first) .. "\n(target)", { type = "WHISPER", target = first } })
   end
   for _, name in ipairs(DB.whispers) do
-    if not (first and short(name):lower() == short(first):lower()) then
+    if name:find("^bn:") then
+      table.insert(out, bnItem(name))
+    elseif not (first and short(name):lower() == short(first):lower()) then
       table.insert(out, { name, { type = "WHISPER", target = name } })
     end
     if #out >= SUB_SLOTS then break end
@@ -339,7 +360,10 @@ local function sendBox(why)
   local ch = boxChannel or DB.channel
   if ch.type == "NONE" then say("no recipient picked: not sent"); closeBox("no recipient"); return end
   local ok, err
-  if ch.type == "BN_WHISPER" then
+  if ch.type == "BN_WHISPER" and not ch.target then
+    say("|cffff8060" .. (ch.label or "that friend") .. " isn't in your Battle.net friends any more: not sent|r")
+    closeBox("no Battle.net friend"); return
+  elseif ch.type == "BN_WHISPER" then
     ok, err = pcall(BNSendWhisper, ch.target, text)
   elseif ch.type == "WHISPER" or ch.type == "CHANNEL" then
     ok, err = pcall(SendChatMessage, text, ch.type, nil, ch.target)
@@ -550,7 +574,7 @@ local function nameSources()
     n = short(n)
     if n and n ~= "" and not seen[n:lower()] then seen[n:lower()] = true; table.insert(out, n) end
   end
-  for _, n in ipairs(DB.whispers) do add(n) end
+  for _, n in ipairs(DB.whispers) do if not n:find("^bn:") then add(n) end end   -- (friends come via friendsList)
   for _, n in ipairs(DB.recent) do add(n) end
   for _, item in ipairs(friendsList()) do add(item[1]); if item[2].target and item[2].type == "WHISPER" then add(item[2].target) end end
   for _, n in ipairs(guildNames) do add(n) end
@@ -1346,12 +1370,12 @@ owner:RegisterEvent("MERCHANT_UPDATE")
 owner:RegisterEvent("PLAYER_LOGIN")
 owner:RegisterEvent("ADDON_ACTION_BLOCKED")
 owner:RegisterEvent("ADDON_ACTION_FORBIDDEN")
-for _, ev in ipairs({ "CHAT_MSG_WHISPER", "CHAT_MSG_WHISPER_INFORM", "CHAT_MSG_SAY", "CHAT_MSG_YELL",
+for _, ev in ipairs({ "CHAT_MSG_WHISPER", "CHAT_MSG_WHISPER_INFORM", "CHAT_MSG_BN_WHISPER", "CHAT_MSG_BN_WHISPER_INFORM", "CHAT_MSG_SAY", "CHAT_MSG_YELL",
                       "CHAT_MSG_PARTY", "CHAT_MSG_PARTY_LEADER", "CHAT_MSG_RAID", "CHAT_MSG_RAID_LEADER",
                       "CHAT_MSG_GUILD", "GROUP_ROSTER_UPDATE", "PLAYER_TARGET_CHANGED", "FRIENDLIST_UPDATE", "GUILD_ROSTER_UPDATE" }) do
   owner:RegisterEvent(ev)
 end
-owner:SetScript("OnEvent", function(self, event, a1, a2)
+owner:SetScript("OnEvent", function(self, event, a1, a2, ...)
   if event == "ADDON_ACTION_BLOCKED" or event == "ADDON_ACTION_FORBIDDEN" then
     note(event .. ": " .. tostring(a1) .. " " .. tostring(a2))
   elseif event == "ADDON_LOADED" and a1 == "MySteamDeckGetsMe" then
@@ -1392,6 +1416,10 @@ owner:SetScript("OnEvent", function(self, event, a1, a2)
     return
   elseif event == "CHAT_MSG_WHISPER" or event == "CHAT_MSG_WHISPER_INFORM" then
     remember(DB.whispers, a2)
+  elseif event == "CHAT_MSG_BN_WHISPER" or event == "CHAT_MSG_BN_WHISPER_INFORM" then   -- in or out, like WoW
+    local id = select(11, ...)                         -- arg13 = the friend's Battle.net account ID
+    local acc = id and C_BattleNet and C_BattleNet.GetAccountInfoByID and C_BattleNet.GetAccountInfoByID(id)
+    if acc and acc.battleTag then remember(DB.whispers, "bn:" .. acc.battleTag) end
   elseif event:find("^CHAT_MSG_") then
     remember(DB.recent, a2)
   elseif event == "GROUP_ROSTER_UPDATE" then
