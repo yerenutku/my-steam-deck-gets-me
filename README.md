@@ -1,6 +1,7 @@
 # My Steam Deck Gets Me
 
-[![IMAGE ALT TEXT](http://img.youtube.com/vi/q2rwoR5S3Kg/0.jpg)](http://www.youtube.com/watch?v=q2rwoR5S3Kg "Video Title")
+[![Watch the video](https://github.com/user-attachments/assets/d87e2c3b-344e-45f0-a6fc-577fe8de57b1)](https://youtu.be/q2rwoR5S3Kg)
+
 
 **Talk to your party without taking your hands off the Steam Deck.**
 
