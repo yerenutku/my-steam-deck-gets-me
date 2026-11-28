@@ -93,7 +93,7 @@ SYSTEM_DUCK = True                 # stream ducking (WoW audio stream to 8 %), b
 SETTINGS = HERE / "settings.json"     # send mode + countdown, changed from the ring's Options
 RATE = 48000                 # mic rate; resampled to 16 kHz for the models
 PREROLL, TAIL = 0.5, 0.2     # seconds kept before the press / after the release
-MIN_HOLD = 0.25              # shorter presses are taps (a tap alone does nothing; double tap = correction)
+MIN_HOLD = 0.25              # shorter presses are taps (taps do nothing; Y opens the correction menu)
 DOUBLE_TAP = 0.6             # max gap between two taps (0.35 missed the user's double presses; a lone tap
                              # costs nothing to wait for, since it no longer sends)
 BOUNCE = 0.04                # a press or a gap shorter than this is switch bounce, not a gesture
@@ -843,6 +843,12 @@ def main():
                 log(("dropped by Esc" if g[1] == "esc" else "sent by Enter") + " in the box")
                 pending.update(text=None, deadline=None, correcting=False)
             return
+        if kind == "pad" and g[1] == "Y":                 # Y: edit the waiting message (user, 2026-11-28; was R4 x2)
+            if pending["text"] is not None and not pending["correcting"]:
+                signal(SIG_CORRECT)                       # addon: stop the bar, open the correction menu
+                pending.update(deadline=None, correcting=True)
+                log("Y: correction menu")
+            return                                        # no message waiting: Y is WoW's own button
         if kind == "pad":                                 # the addon acted on A / B; keep our state in step
             if pending["correcting"]:
                 pending["correcting"] = False             # A = corrections done, B = undone: back to the box
@@ -881,13 +887,7 @@ def main():
         elif kind == "tap":
             pass                                          # R4 never sends (A does); a lone tap does nothing
         elif kind == "double_tap":
-            if pending["text"] is not None and not pending["correcting"]:
-                signal(SIG_CORRECT)                       # addon: stop the bar, open the correction menu
-                pending.update(deadline=None, correcting=True)
-                fb.note("✏️ Correction: ←→ word · ↑↓ choice · hold R4 = say it again · A = done · B = undo", 4000)
-                log("double tap: correction menu")
-            else:
-                log("double tap: nothing to correct")
+            pass                                          # does nothing: Y edits now (R4 x2 got mixed up with talking)
 
     def worker():
         while True:
@@ -904,7 +904,7 @@ def main():
     KeyWatcher(lambda k: gestures_q.put(("key", k))).start()
     watcher = ButtonWatcher(args.button, on_button, on_pad)
     watcher.start()
-    log(f"ready: {args.button}: hold = talk, double-press & hold = ring, double-press = correction. "
+    log(f"ready: {args.button}: hold = talk, double-press & hold = ring, Y = edit the waiting message. "
         f"Send mode: {args.send_mode}" + (f" {args.countdown:g} s" if args.send_mode == "countdown" else "")
         + f". Engine: {args.engine} on {engine.device}.")
     fb.note(f"wowvoice ready: hold {args.button} to talk", 4000)

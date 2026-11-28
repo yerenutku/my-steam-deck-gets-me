@@ -1,6 +1,6 @@
 {
- "version": "0.6.3",
+ "version": "0.6.4",
  "compat": 1,
- "after": "reload",
- "notes": "R4 no longer sends messages: press A to send, B to drop. Holding R4 again while a message waits adds your new words to it, and picking a destination on the wheel moves the waiting message there. Double presses get more time (0.6 s), so the wheel and the correction menu open reliably."
+ "after": "restart_wow",
+ "notes": "Press Y to edit a waiting message (the correction menu); double-tapping R4 no longer does anything, so it can't get mixed up with talking. The hint above the message box shows the Y button, also after editing."
 }

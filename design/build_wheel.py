@@ -645,6 +645,7 @@ def main():
     layers["glyph_r4"] = glyph("r4")
     layers["glyph_a"] = button_glyph("A", (70, 170, 60))
     layers["glyph_b"] = button_glyph("B", (200, 55, 45))
+    layers["glyph_y"] = button_glyph("Y", (215, 170, 35))
     layers["bar_fill"] = bar_fill()
     layers["badge_selected"] = badge_selected()
     layers["wedge_active"] = wedge_active()

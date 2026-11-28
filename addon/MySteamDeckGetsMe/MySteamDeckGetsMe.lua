@@ -19,7 +19,7 @@
 --           Ctrl+Shift+F6  send the box (no-op if it's closed)   F7 correction (stop the countdown)
 -- The ring's top slots must match service/ring.py (TOP).
 
-local VERSION = "0.6.3"
+local VERSION = "0.6.4"
 local DEFAULTS = { countdown = 2.0, mode = "countdown", channel = { type = "SAY", sector = 1 }, whispers = {}, recent = {},
                    pos = "right", button = "R4" }
 local TOP = { "Say", "Party", "Guild", "Whisper", "Friends", "Recent", "World", "Options" }  -- = service/ring.py
@@ -262,7 +262,7 @@ local tipText = tip:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
 tipText:SetPoint("LEFT", tip, "LEFT", 10, 0)
 tipText:SetShadowOffset(1, -1)
 local function G(name) return "|T" .. BOX_MEDIA .. "glyph_" .. name .. ":16:16|t" end
-local KEYS = G("a") .. " Send     " .. G("b") .. " Drop     " .. G("r4") .. "|cffd8c69ax2|r Correct"
+local KEYS = G("a") .. " Send     " .. G("b") .. " Drop     " .. G("y") .. " Edit"
 local tipStatus, tipWidth = "", 0
 local function setTip(statusText, keys, measure)
   -- statusText: coloured lead ("Sending in %.1f s"); measure = widest version, so the pill doesn't jitter
@@ -664,12 +664,12 @@ correctionKey = function(button)
       end
     end
     corr:Hide()
-    setTip("|cff5ee05eReady|r", G("a") .. " Send     " .. G("b") .. " Drop")
+    setTip("|cff5ee05eReady|r", KEYS)                  -- back in the box: Y edits again
     box:SetFocus()
   elseif button == "PAD2" then                         -- B: undo all corrections
     box:SetText(original or box:GetText())
     corr:Hide()
-    setTip("|cff5ee05eReady|r", G("a") .. " Send     " .. G("b") .. " Drop")
+    setTip("|cff5ee05eReady|r", KEYS)                  -- back in the box: Y edits again
     box:SetFocus()
   end
 end
