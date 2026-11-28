@@ -15,11 +15,11 @@
 --           Ctrl+Shift+F8  correction: select the chosen word (the tool then types its replacement)
 --           Ctrl+Shift+F9  correction: replacement typed     F10 listening   F11 transcribing   F12 idle
 --           Ctrl+Shift+F1  ring open     F2 ring close   F3 pick the highlighted slot
---           Ctrl+Shift+F4  open the box  F5 start the countdown (or "tap R4" in wait mode)
+--           Ctrl+Shift+F4  open the box (already open: the tool adds to its text)  F5 start the countdown
 --           Ctrl+Shift+F6  send the box (no-op if it's closed)   F7 correction (stop the countdown)
 -- The ring's top slots must match service/ring.py (TOP).
 
-local VERSION = "0.6.2"
+local VERSION = "0.6.3"
 local DEFAULTS = { countdown = 2.0, mode = "countdown", channel = { type = "SAY", sector = 1 }, whispers = {}, recent = {},
                    pos = "right", button = "R4" }
 local TOP = { "Say", "Party", "Guild", "Whisper", "Friends", "Recent", "World", "Options" }  -- = service/ring.py
@@ -310,16 +310,20 @@ local function closeBox(why)
   if why then note("box closed: " .. why) end
 end
 
-local function openBox()
-  if box:IsShown() then return end                     -- already open: the tool types into it
-  boxChannel = DB.channel or { type = "SAY", sector = 1 }
-  placeBox()
-  header:SetText(channelLabel(boxChannel) .. ":")
-  header:SetTextColor(channelColor(boxChannel))
+local function setBoxChannel(ch)                       -- where the box sends; a wheel pick moves a waiting text
+  boxChannel = ch
+  header:SetText(channelLabel(ch) .. ":")
+  header:SetTextColor(channelColor(ch))
   box:SetFontObject(ChatFontNormal)                     -- font first: it would reset the colour
   boxInset = header:GetStringWidth() + 14
   box:SetTextInsets(boxInset, 8, 7, 7)
-  box:SetTextColor(channelColor(boxChannel))
+  box:SetTextColor(channelColor(ch))
+end
+
+local function openBox()
+  if box:IsShown() then return end                     -- already open: the tool adds to it
+  placeBox()
+  setBoxChannel(DB.channel or { type = "SAY", sector = 1 })
   setTip("", G("a") .. " Send     " .. G("b") .. " Drop")
   box:SetText("")
   box:Show()
@@ -1032,6 +1036,7 @@ local function pick()                                  -- the tool picked the hi
     ch.sector = level == "top" and highlightIndex or SECTOR[level]
     DB.channel = ch                                    -- the pick is the new default (disabled ones too:
     flash("Now: " .. channelLabel(ch))                  -- WoW then says why it can't send)
+    if box:IsShown() then setBoxChannel(ch); fitBox() end   -- a waiting text goes there too (R4 never sends it)
     if ind:IsShown() then indicatorDestination() end
     draw()
   elseif e[3] == "command" then

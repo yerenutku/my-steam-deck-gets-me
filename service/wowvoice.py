@@ -5,7 +5,8 @@
   double-press+hold  the WowVoice addon shows the channel ring (pick with the right stick), talk, release
   double-press       correction (stops the countdown; the addon shows the correction menu)
   tap                send now (during the countdown, or in --send-mode wait)
-Send modes: countdown (default 2 s, a draining bar in WoW), immediate, wait (tap to send).
+Send modes: countdown (default 2 s, a draining bar in WoW), immediate, wait (A sends). R4 itself never sends:
+holding it again while a text waits adds to that text (user rule, 2026-11-28).
 
 Engine: Parakeet unified-en on the GPU (Vulkan, transcribe.cpp) + names correction (namefix.py);
 --engine qwen: Qwen3-ASR 1.7B with names as context (more accurate, ~3-4 s in game).
@@ -92,8 +93,9 @@ SYSTEM_DUCK = True                 # stream ducking (WoW audio stream to 8 %), b
 SETTINGS = HERE / "settings.json"     # send mode + countdown, changed from the ring's Options
 RATE = 48000                 # mic rate; resampled to 16 kHz for the models
 PREROLL, TAIL = 0.5, 0.2     # seconds kept before the press / after the release
-MIN_HOLD = 0.25              # shorter presses are taps (tap = send now, double tap = correction)
-DOUBLE_TAP = 0.35            # max gap between two taps
+MIN_HOLD = 0.25              # shorter presses are taps (a tap alone does nothing; double tap = correction)
+DOUBLE_TAP = 0.6             # max gap between two taps (0.35 missed the user's double presses; a lone tap
+                             # costs nothing to wait for, since it no longer sends)
 BOUNCE = 0.04                # a press or a gap shorter than this is switch bounce, not a gesture
 MAX_SECONDS = 30
 WOW_WINDOW = "World of Warcraft"
@@ -533,6 +535,7 @@ class Gestures(threading.Thread):
         second = False          # current press is the 2nd of a double press
         holding = False         # hold_start already sent for the current press
         tap_waiting = None      # monotonic time a short first press ended (waiting for a 2nd press)
+        tap_held = 0.0          # how long that first press was held (logged, to tune MIN_HOLD / DOUBLE_TAP)
         pending_up = None       # (mono, wall, rec) of a release that might still be contact bounce
         last_up = -1.0          # monotonic time of the last real release
 
@@ -544,7 +547,7 @@ class Gestures(threading.Thread):
             elif second:
                 self.out.put(("double_tap",))
             else:
-                tap_waiting = mono
+                tap_waiting, tap_held = mono, held
             down_at, holding, second, last_up = None, False, False, mono
 
         while True:
@@ -569,7 +572,7 @@ class Gestures(threading.Thread):
                     self.out.put(("hold_start", second))
                 elif down_at is None and tap_waiting is not None and now >= tap_waiting + DOUBLE_TAP:
                     tap_waiting = None
-                    self.out.put(("tap",))
+                    self.out.put(("tap", round(tap_held, 2)))
                 continue
             if down:
                 if pending_up is not None:                   # pressed again within BOUNCE: bounce, same press
@@ -581,6 +584,8 @@ class Gestures(threading.Thread):
                     self.ignore_next_up = True
                     continue
                 second = tap_waiting is not None and mono - tap_waiting <= DOUBLE_TAP
+                if second:
+                    self.gap = round(mono - tap_waiting, 2)      # logged with the gesture, to tune DOUBLE_TAP
                 tap_waiting = None
                 down_at, holding = mono, False
             else:
@@ -614,8 +619,8 @@ def main():
                         help="parakeet: GPU ~0.3 s + names correction; qwen: GPU, names as context, ~3-4 s in game")
     parser.add_argument("--names", default=str(HERE / "wow_terms.txt"))
     parser.add_argument("--send-mode", default=None, choices=["countdown", "immediate", "wait"],
-                        help="countdown: send after --countdown s (a tap sends now, a double tap stops it); "
-                             "immediate: send at once; wait: a tap sends")
+                        help="countdown: send after --countdown s (A sends now, a double tap stops it); "
+                             "immediate: send at once; wait: A sends")
     parser.add_argument("--countdown", type=float, default=None)
     parser.add_argument("--no-addon", action="store_true",
                         help="without the WowVoice addon: press Enter to open chat instead of the addon signal")
@@ -771,33 +776,38 @@ def main():
             save_history(pcm, entry)
             return
         entry["text_ready_s"] = round(time.time() - released_at, 2)
-        if pending["text"] is not None:                   # an earlier text still waits in the box: send it first
-            send_pending("new dictation")
-            time.sleep(0.1)
+        adding = pending["text"] is not None and not args.no_addon   # a text still waits: the new one joins it
+        if adding:
+            combined = pending["text"] + " " + text
+            if len(combined) > CHAT_MAX:
+                log(f"too long: {len(combined)} characters, WoW takes {CHAT_MAX}; the end is cut off")
         if args.no_addon:
             keyboard.enter()                              # without the addon: WoW's chat (only if closed!)
         else:
             keyboard.signal(SIG_BOX)                      # addon: open its box (unless a text field has focus)
         time.sleep(0.15)
-        keyboard.type(text)
+        keyboard.type((" " + text) if adding else text)
         entry["typed_at"] = round(time.time(), 3)
         entry["release_to_typed_s"] = round(entry["typed_at"] - released_at, 2)
+        if adding:
+            entry["added_to"] = pending["text"]
+            text = combined
         pending.update(text=text, correcting=False)
         if args.send_mode == "immediate":
             time.sleep(0.05)
             send_pending("immediate")
         else:
             if not args.no_addon:
-                keyboard.signal(SIG_COUNTDOWN)            # addon: draining bar (or "A / tap R4" in wait mode)
+                keyboard.signal(SIG_COUNTDOWN)            # addon: draining bar (or "Ready" in wait mode)
             if args.send_mode == "countdown":
                 pending["deadline"] = time.monotonic() + args.countdown
                 gestures_q.put(("wake",))                 # the main loop starts timing the countdown
                 fb.note(f"⏱ {text}", int(args.countdown * 1000))
             else:
                 fb.beep("done")
-                fb.note(f"✋ tap {args.button} to send: {text}", 4000)
-        entry["result"] = "typed"
-        log(f"typed: \"{text}\"  (held {held:.1f} s, release→chat {entry['release_to_typed_s']} s, "
+                fb.note(f"✋ A to send: {text}", 4000)
+        entry["result"] = "added" if adding else "typed"
+        log(f"{entry['result']}: \"{text}\"  (held {held:.1f} s, release→chat {entry['release_to_typed_s']} s, "
             f"asr+vad {entry['asr_s']})")
         save_history(pcm, entry)
 
@@ -824,7 +834,10 @@ def main():
         kind = g[0]
         if kind == "wake":
             return
-        log("gesture: " + " ".join(str(round(x, 2) if isinstance(x, float) else x) for x in g[:3]))
+        gap = getattr(gestures, "gap", None)              # double press: time between the two presses
+        gestures.gap = None
+        log("gesture: " + " ".join(str(round(x, 2) if isinstance(x, float) else x) for x in g[:3])
+            + (f" (gap {gap} s)" if gap is not None and kind in ("hold_start", "double_tap") else ""))
         if kind == "key":                                 # Esc / Enter on a real keyboard: the box closed / was sent
             if pending["text"] is not None and wow_active():
                 log(("dropped by Esc" if g[1] == "esc" else "sent by Enter") + " in the box")
@@ -846,7 +859,7 @@ def main():
                 ducker.duck()
                 return
             if pending["text"] is not None:
-                send_pending("new dictation")
+                pending["deadline"] = None                # a countdown waits while you talk; it restarts after
             if double and wow_active() and not args.no_addon:
                 ring["session"] = RingSession(watcher, keyboard, set_option, log)
                 ring["session"].start()                   # addon: show the ring
@@ -866,8 +879,7 @@ def main():
             else:
                 jobs.put((dictate, (held, released_at, double, rec)))
         elif kind == "tap":
-            if pending["text"] is not None:
-                send_pending("tap")
+            pass                                          # R4 never sends (A does); a lone tap does nothing
         elif kind == "double_tap":
             if pending["text"] is not None and not pending["correcting"]:
                 signal(SIG_CORRECT)                       # addon: stop the bar, open the correction menu

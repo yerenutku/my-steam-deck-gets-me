@@ -37,7 +37,8 @@ Open **Options** on the wheel to send immediately, set a **2-, 3-, or 5-second c
 | **Hold R4**, speak, then release | Dictate to your last chat destination. The listening card shows where your message is going. |
 | **Press R4 twice and hold the second press** | Open the destination wheel. Aim with the right stick to pick Say, Party, Guild, a whisper, or another destination. Keep holding R4 while you speak. |
 | **Double-tap R4** while a message is waiting | Open the correction menu. Use the D-pad to select a word and cycle through alternatives or remove it. Hold **R4** to say the word again. |
-| **Press A** or **tap R4** while a message is waiting | Send it now. Press **B** to discard it. |
+| **Press A** while a message is waiting | Send it now. Press **B** to discard it. R4 never sends. |
+| **Hold R4 again** while a message is waiting | Keep talking: the new words are added to the waiting message. |
 
 Open **Options** on the wheel to send immediately, wait for you to press send, or use a **2-, 3-, or 5-second countdown**. The default countdown is 2 seconds.
 
