@@ -1,5 +1,7 @@
 # My Steam Deck Gets Me
 
+[![IMAGE ALT TEXT](http://img.youtube.com/vi/q2rwoR5S3Kg/0.jpg)](http://www.youtube.com/watch?v=q2rwoR5S3Kg "Video Title")
+
 **Talk to your party without taking your hands off the Steam Deck.**
 
 Open-source voice-to-text for **WoW Forever**. Speak into the Deck’s built-in mic, and it transcribes your words locally. Your mic audio stays on your Deck.
