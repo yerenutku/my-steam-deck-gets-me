@@ -1,11 +1,15 @@
-# My Steam Deck Gets Me
+# My Steam Deck Gets Me — Steam Deck Dictation & Voice-to-Text for WoW Forever
 
 [![Watch the video](https://github.com/user-attachments/assets/d87e2c3b-344e-45f0-a6fc-577fe8de57b1)](https://youtu.be/q2rwoR5S3Kg)
 
 
 **Talk to your party without taking your hands off the Steam Deck.**
 
-Open-source voice-to-text for **WoW Forever**. Speak into the Deck’s built-in mic, and it transcribes your words locally. Your mic audio stays on your Deck.
+Open-source, offline **speech-to-text and push-to-talk dictation for Steam Deck**, designed for WoW Forever. Speak into the Deck’s built-in mic and turn your voice into in-game text chat, without using the on-screen keyboard. Your mic audio stays on your Deck.
+
+The SteamOS companion and in-game addon support controller-friendly chat destination selection, word correction and message previews. Recognition is in English. This is a WoW Forever chat integration, not a system-wide voice keyboard.
+
+[CurseForge listing](https://www.curseforge.com/wow/addons/my-steam-deck-gets-me) · [Watch the demonstration](https://youtu.be/q2rwoR5S3Kg)
 
 [Install on your Steam Deck](#install) · [See the controls](#how-to-play) · [Compare test results](#test-results)
 
