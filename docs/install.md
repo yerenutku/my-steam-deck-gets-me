@@ -3,9 +3,18 @@
 Everything goes into one folder, `~/my-steam-deck-gets-me`. Nothing is installed system-wide and no root password is needed.
 It takes about 10 minutes, mostly the 1.2 GB speech model download.
 
-## 1. Run the installer
+## 1. Install the addon from CurseForge
 
-Switch to **Desktop Mode**, open **Konsole** and paste:
+Install WoW Forever first (Battle.net as a non-Steam game), then install
+[My Steam Deck Gets Me from CurseForge](https://www.curseforge.com/wow/addons/my-steam-deck-gets-me)
+for that WoW installation. If you download the addon manually, extract its `MySteamDeckGetsMe` folder
+into your WoW installation’s `Interface/AddOns` folder.
+
+## 2. Run the setup script
+
+To switch to **Desktop Mode**, open the Steam menu, choose **Power**, then **Switch to Desktop**.
+Open the application launcher in the bottom-left corner, search for **Konsole**, and open it.
+Konsole is the terminal where you paste and run the command below. Paste it, then press **Enter**:
 
 ```bash
 git clone https://github.com/yerenutku/my-steam-deck-gets-me.git ~/my-steam-deck-gets-me && bash ~/my-steam-deck-gets-me/install.sh
@@ -16,7 +25,7 @@ and starts the tool with the Deck. It's safe to run again: it skips what is alre
 
 Install WoW Forever first (Battle.net as a non-Steam game), so the installer can find WoW's AddOns folder.
 
-## 2. The camera lock (asked by the installer)
+## Finish the setup: camera lock (asked by the installer)
 
 While you pick a chat destination on the wheel, the right stick would also turn your camera. That's solved with a
 **mode shift** on the right stick that turns on while R4 is held. At the end, the installer offers three choices:
@@ -31,7 +40,7 @@ While you pick a chat destination on the wheel, the right stick would also turn 
      four directions **empty**.
 3. **Skip**, and run the installer again later.
 
-## 3. Try it
+## Try it
 
 Start Battle.net and WoW. Shortly after you enter the world, **Voice ready** appears. Hold **R4**, say "anyone want
 to run Deadmines", let go: the text appears in a box under the chat and is sent after a 2-second countdown
