@@ -63,29 +63,31 @@ The installer sets up the SteamOS companion and the in-game addon. It also offer
 
 ## Test results
 
-We tested six speech models and five engines across **93 WoW chat recordings** from one player using the built-in mic on a Steam Deck OLED. We compared Decktation’s transcription setup and Voxpression’s Whisper model. Voxpression also learns names and corrections in the app, which this test didn’t measure.
+We tested six speech models and five engines across **93 WoW chat recordings** from one player using the built-in mic on a Steam Deck OLED. We compared transcription configurations, including the models associated with Decktation and Voxpression in November 2026. Voxpression's in-app name learning and correction were not reproduced. Product associations refer to the models/configurations identified at the time of testing (November 2026), not subsequent versions. Exact app release numbers were not recorded. These are configuration-level tests, not complete-app rankings.
 
 | Transcription setup | 51 lab lines | 28 fresh lines | 14 in-game dictations |
 | --- | ---: | ---: | ---: |
-| **My Steam Deck Gets Me** | **14.2%** | **9.4%** | **5.2%** |
-| Decktation’s setup | 20.8% | 14.9% | 6.2% |
-| Voxpression’s model | 33.5% | 20.3% | 15.5% |
-| Voxpression’s model with a names prompt | 21.6% | 13.4% | — |
+| **Parakeet unified-en · GPU + name correction (My Steam Deck Gets Me)** | **14.2%** | **9.4%** | **5.2%** |
+| Parakeet v3 · CPU (Decktation’s setup, Nov 2026) | 20.8% | 14.9% | 6.2% |
+| Whisper base.en (Voxpression’s model, Nov 2026) | 33.5% | 20.3% | 15.5% |
+| Whisper base.en + contextual prompt (Voxpression’s model, Nov 2026) | 21.6% | 13.4% | — |
 
-The table shows **word error rate**. Lower is better. We tuned on the lab lines and saved the fresh lines for a separate check. On those 28 fresh lines, our setup had **37% lower word error rate** than Decktation’s setup. The gap was smaller on the 14 in-game dictations.
+The table shows **word error rate**. Lower is better. We tuned on the lab lines and saved the fresh lines for a separate check. On those 28 fresh lines, our setup had **37% lower word error rate** than the Parakeet v3 CPU configuration without name correction (Decktation’s setup, Nov 2026). The gap was smaller on the 14 in-game dictations. The 46-term lab vocabulary included the expected lab terms; the 245-term list added 200 distractors. Fresh recordings were held out from tuning, but the vocabulary was not independently blinded. The results demonstrate contextual correction with the available list, not accuracy on arbitrary unseen names.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/charts/accuracy-dark.png">
-  <img alt="Word error rates for the tested transcription setups across the three sets" src="docs/charts/accuracy-light.png">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/charts/accuracy-dark.svg">
+  <img alt="Word error rates for the tested transcription setups across the three sets" src="docs/charts/accuracy-light.svg">
 </picture>
 
-**What made the difference?** The names correction step helps with player names and WoW terms. With the same Parakeet setup, it brought the fresh-set error rate from **13.4% to 9.4%**. Running Parakeet on the Deck’s GPU took about **0.3 seconds of compute per line**, compared with about **1.3 seconds** for Decktation’s CPU setup. In live use, text appeared about **one second after releasing R4**.
+**What made the difference?** The names correction step helps with player names and WoW terms. With the same Parakeet setup, it brought the fresh-set error rate from **13.4% to 9.4%**. Running Parakeet on the Deck’s GPU took about **0.3 seconds of compute per line**, compared with about **1.3 seconds** for the Parakeet v3 CPU configuration (Decktation’s setup, Nov 2026), with WoW closed. This is compute time, not end-to-end app latency. In live use, text appeared about **one second after releasing R4**.
 
 ### Speed and in-game frame rate
 
+Whisper base.en timings were measured with WoW running; the main Parakeet compute tests used WoW closed. These timings are reported separately and must not be interpreted as a controlled speed comparison between applications.
+
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/charts/speed-dark.png">
-  <img alt="Compute time and fresh-set word error rate for ten transcription setups" src="docs/charts/speed-light.png">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/charts/speed-dark.svg">
+  <img alt="Fresh-set accuracy versus compute time; WoW-closed configurations and WoW-running Whisper results separated" src="docs/charts/speed-light.svg">
 </picture>
 
 Qwen3-ASR was more accurate on the fresh set (**7.4%** word error rate). It took about **3–5 seconds** per line with WoW running, which is why we shipped the faster Parakeet setup.
