@@ -59,7 +59,7 @@ Switch to **Desktop Mode**, open **Konsole**, and run:
 git clone https://github.com/yerenutku/my-steam-deck-gets-me.git ~/my-steam-deck-gets-me && bash ~/my-steam-deck-gets-me/install.sh
 ```
 
-The installer sets up the SteamOS companion and the in-game addon. It also offers to configure Steam Input so the right stick can aim at the wheel without turning the camera. Launch WoW, wait for **Voice ready**, then hold **R4** and say something. [Full installation guide](docs/install.md)
+The installer sets up the SteamOS companion and the in-game addon. It also offers to configure Steam Input so the right stick can aim at the wheel without turning the camera. Once you enter the world, hold **R4** and say something. [Full installation guide](docs/install.md)
 
 ## Test results
 

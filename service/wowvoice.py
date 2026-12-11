@@ -606,9 +606,6 @@ class Gestures(threading.Thread):
 SIG_BOX, SIG_COUNTDOWN, SIG_SEND, SIG_CORRECT = 4, 5, 6, 7
 SIG_REPLACE, SIG_REPLACE_DONE = 8, 9               # correction: the typed word replaces the selected word
 SIG_LISTEN, SIG_WORKING, SIG_IDLE = 10, 11, 12      # the in-game indicator: listening / transcribing / done
-HELLO = 9                     # Shift+F9 (ring highlights use Shift+F1-8): "the tool runs" -> addon shows Ready
-HELLO_AFTER = tuple(range(3, 91, 3))  # every 3 s for 90 s after a UI load (loading screens eat keys); the
-                                      # addon only reacts to the first one it gets
 
 
 def main():
@@ -909,45 +906,24 @@ def main():
         + f". Engine: {args.engine} on {engine.device}.")
     fb.note(f"wowvoice ready: hold {args.button} to talk", 4000)
 
-    def greeter():
-        """Say hello to the addon after every WoW login and /reload, so it can show "WowVoice ready" (and tell the
-        player when the tool is missing). Triggers (inotify, no polling) are files WoW always writes: entering the
-        world from the character list writes WTF/SavedVariables/Blizzard_GlueSavedVariables.lua; /reload (and logout)
-        writes the account's SavedVariables/WowVoice.lua. The UI is up a few seconds later; hellos at HELLO_AFTER."""
-        from inotify import Inotify
-        IN_CLOSE_WRITE, IN_MOVED_TO = 0x008, 0x080
-        wtf = WOW_SV.parent
-        folders = [wtf / "SavedVariables"] + sorted(WOW_SV.glob("*/SavedVariables"))
-        folders = [f for f in folders if f.is_dir()]
+    def watch_send_mode():
+        """Read the wheel's send mode when WoW saves it on reload or logout."""
+        from inotify import IN_CLOSE_WRITE, IN_MOVED_TO, Inotify
+        folders = [f for f in sorted(WOW_SV.glob("*/SavedVariables")) if f.is_dir()]
         if not folders:
-            log(f"greeter: no WoW SavedVariables folder under {wtf}; no ready message")
+            log(f"send mode: no WoW SavedVariables folder under {WOW_SV}")
             return
         ino = Inotify()
         for f in folders:
             ino.watch(f, IN_CLOSE_WRITE | IN_MOVED_TO)
-        triggers = {"Blizzard_GlueSavedVariables.lua", "MySteamDeckGetsMe.lua", "WowVoice.lua"}
-        plan = [time.monotonic() + d for d in (1, 8, 20)] if wow_running() else []   # started while WoW runs
-        give_up = time.monotonic() + 180                  # retries while WoW isn't in front end here
         while True:
-            events = ino.read(max(0.0, plan[0] - time.monotonic()) if plan else None)
-            if any(name in triggers for _, name, _ in events):
-                plan = [time.monotonic() + d for d in HELLO_AFTER]
-                give_up = time.monotonic() + 180
-            for folder, name, _ in events:
-                if name in ("MySteamDeckGetsMe.lua", "WowVoice.lua"):   # /reload or logout: the addon's send mode
+            for folder, name, _ in ino.read():
+                if name in ("MySteamDeckGetsMe.lua", "WowVoice.lua"):
                     mode, countdown = saved_send_mode(folder / name)
                     if mode and (mode, countdown or args.countdown) != (args.send_mode, args.countdown):
                         args.send_mode, args.countdown = mode, countdown or args.countdown
                         save_settings()
                         log(f"send mode from the addon: {args.send_mode} {args.countdown:g} s")
-            while plan and plan[0] <= time.monotonic():
-                plan.pop(0)
-                if wow_active():
-                    keyboard.highlight(HELLO)
-                    if len(plan) + 1 in (len(HELLO_AFTER), 3):  # log only the first of a round
-                        log("hello: sending to the addon")
-                elif not plan and time.monotonic() < give_up:
-                    plan.append(time.monotonic() + 5)        # WoW not in front (Desktop Mode): try again soon
 
     import updater
 
@@ -972,7 +948,7 @@ def main():
 
     threading.Thread(target=update_watch, daemon=True).start()
 
-    threading.Thread(target=greeter, daemon=True).start()
+    threading.Thread(target=watch_send_mode, daemon=True).start()
 
     def on_term(*_):
         """The sleeper stops us (Battle.net and WoW closed). Clean up in a thread: raising inside the handler can

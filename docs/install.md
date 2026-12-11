@@ -42,8 +42,8 @@ While you pick a chat destination on the wheel, the right stick would also turn 
 
 ## Try it
 
-Start Battle.net and WoW. Shortly after you enter the world, **Voice ready** appears. Hold **R4**, say "anyone want
-to run Deadmines", let go: the text appears in a box under the chat and is sent after a 2-second countdown
+Start Battle.net and WoW. Once you enter the world, hold **R4**, say "anyone want to run Deadmines", then let go.
+The text appears in a box under the chat and is sent after a 2-second countdown
 (**B** throws it away).
 
 Names come from your game: friends, guild, group, quests, bags and vendors. The first time, the addon asks you

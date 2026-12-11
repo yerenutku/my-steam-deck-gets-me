@@ -19,7 +19,7 @@
 --           Ctrl+Shift+F6  send the box (no-op if it's closed)   F7 correction (stop the countdown)
 -- The ring's top slots must match service/ring.py (TOP).
 
-local VERSION = "0.6.5"
+local VERSION = "0.6.6"
 local DEFAULTS = { countdown = 2.0, mode = "countdown", channel = { type = "SAY", sector = 1 }, whispers = {}, recent = {},
                    pos = "right", button = "R4" }
 local TOP = { "Say", "Party", "Guild", "Whisper", "Friends", "Recent", "World", "Options" }  -- = service/ring.py
@@ -35,7 +35,7 @@ local SOUNDALIKE = { { "need", "neat" }, { "tank", "thank" }, { "mob", "mock" },
   { "rogue", "rouge" }, { "rogue", "rope" }, { "patrol", "petrol" }, { "lol", "lord" }, { "gratz", "grats" },
   { "wipe", "whip" }, { "wiped", "whipped" }, { "aggro", "agro" }, { "add", "ad" }, { "adds", "ads" },
   { "mana", "manna" }, { "loot", "lute" }, { "quest", "quests" }, { "group", "groups" }, { "raid", "rate" },
-  { "inv", "inf" }, { "brb", "bib" }, { "afk", "a few k" }, { "ty", "tie" }, { "np", "MP" }, { "tonight", "to night" } }
+  { "three", "free" }, { "three", "tree" }, { "inv", "inf" }, { "brb", "bib" }, { "afk", "a few k" }, { "ty", "tie" }, { "np", "MP" }, { "tonight", "to night" } }
 local DB
 
 local function say(msg) DEFAULT_CHAT_FRAME:AddMessage("|cff66ccffMy Steam Deck Gets Me:|r " .. msg) end
@@ -44,7 +44,7 @@ local function note(msg)                       -- diagnostic log: WowVoiceDB.log
   if not DB then return end
   DB.log = DB.log or {}
   table.insert(DB.log, date("%H:%M:%S") .. string.format(".%03d ", (GetTime() % 1) * 1000) .. msg)
-  while #DB.log > 400 do table.remove(DB.log, 1) end
+  while #DB.log > 2000 do table.remove(DB.log, 1) end    -- a whole evening (400 lines lost the 2026-12-07 case)
 end
 
 do -- record every Lua error, then pass it on as usual
@@ -56,7 +56,10 @@ do -- record every Lua error, then pass it on as usual
 end
 
 ------------------------------------------------------------------ channels and people
-local BG_TYPE = ChatTypeInfo and ChatTypeInfo["BATTLEGROUND"] and "BATTLEGROUND" or "INSTANCE_CHAT"
+-- Battleground chat is "INSTANCE_CHAT" (/i) on this client. ChatTypeInfo still lists the old "BATTLEGROUND" type,
+-- but SendChatMessage drops messages sent with it without an error, so INSTANCE_CHAT wins whenever it exists.
+local BG_TYPE = ChatTypeInfo and ChatTypeInfo["INSTANCE_CHAT"] and "INSTANCE_CHAT"
+                or (ChatTypeInfo and ChatTypeInfo["BATTLEGROUND"] and "BATTLEGROUND") or "INSTANCE_CHAT"
 
 local function inBattleground()
   local _, kind = IsInInstance()
@@ -82,7 +85,7 @@ local function channelLabel(ch)
   if ch.type == "WHISPER" then return "To " .. (ch.target or "?") end
   if ch.type == "BN_WHISPER" then return "To " .. (ch.label or "?") end
   if ch.type == "CHANNEL" then return (ch.label or ("Channel " .. tostring(ch.target))) end
-  if ch.type == BG_TYPE then return "Battleground" end
+  if ch.type == "INSTANCE_CHAT" or ch.type == "BATTLEGROUND" then return "Battleground" end
   if ch.type == "NONE" then return "(nobody)" end
   return ch.type:sub(1, 1) .. ch.type:sub(2):lower()
 end
@@ -128,7 +131,8 @@ local function friendsList()                           -- online first, then off
     end
   end
   for _, item in ipairs(offline) do table.insert(online, item) end
-  note("friends: " .. n .. " characters, " .. bn .. " Battle.net")
+  local found = "friends: " .. n .. " characters, " .. bn .. " Battle.net"   -- (read every second: log changes only)
+  if found ~= OPTIONS.friendsNote then OPTIONS.friendsNote = found; note(found) end
   return online
 end
 
@@ -159,23 +163,34 @@ local function bnItem(entry)
   return { name, { type = "BN_WHISPER", target = acc.bnetAccountID, label = name }, not acc.isOnline }
 end
 
--- Whisper sub-ring: a targeted player you can whisper takes slot 1 while targeted (not saved: it only joins the
--- whisper history once you actually whisper them), then the usual whisper history (characters and Battle.net
--- friends, newest first, whoever started it).
+-- Whisper sub-ring, like WoW's own whispering (user's rule, 2026-11-30):
+--   1. your target, if you can whisper them (overrules everything; not saved);
+--   2. the /r person = whoever whispered you last (DB.whisperFrom); answering somebody else doesn't change it;
+--   3. everybody else you whispered with, newest use first (in or out, characters and Battle.net friends).
+local function whisperKey(name)
+  if not name then return nil end
+  if name:find("^bn:") then return name:lower() end
+  return (short(name) or name):gsub("%-.*", ""):lower()
+end
+
+local function whisperItem(name)
+  if name:find("^bn:") then return bnItem(name) end
+  return { name, { type = "WHISPER", target = name } }
+end
+
 local function whisperList()
-  local out, first = {}, nil
+  local out, target = {}, nil
   if UnitExists("target") and UnitIsPlayer("target") and not UnitIsUnit("target", "player")
      and UnitFactionGroup("target") == UnitFactionGroup("player") then
-    first = GetUnitName("target", true)
-    table.insert(out, { short(first) .. "\n(target)", { type = "WHISPER", target = first } })
+    target = GetUnitName("target", true)
+    table.insert(out, { short(target) .. "\n(target)", { type = "WHISPER", target = target } })
   end
+  local targetKey, replyKey = whisperKey(target), whisperKey(DB.whisperFrom)
+  if DB.whisperFrom and replyKey ~= targetKey then table.insert(out, whisperItem(DB.whisperFrom)) end
   for _, name in ipairs(DB.whispers) do
-    if name:find("^bn:") then
-      table.insert(out, bnItem(name))
-    elseif not (first and short(name):lower() == short(first):lower()) then
-      table.insert(out, { name, { type = "WHISPER", target = name } })
-    end
     if #out >= SUB_SLOTS then break end
+    local k = whisperKey(name)
+    if k ~= targetKey and k ~= replyKey then table.insert(out, whisperItem(name)) end
   end
   return out
 end
@@ -294,8 +309,11 @@ local function setTip(statusText, keys, measure)
   tipText:SetText(join(statusText))
   tip:Show()
 end
+local KEYS_FIGHT = G("a") .. " Send     " .. G("b") .. " Drop"   -- the fight route has no Edit (see "fight route")
 local boxChannel
 local deadline, total, barMode
+local combatShown = false                              -- the box only SHOWS a text the fight route is collecting
+local function keysHint() return combatShown and KEYS_FIGHT or KEYS end
 
 local function fitBox()                                -- height follows the wrapped text (grows upwards)
   local w = box:GetWidth() - boxInset - 8
@@ -328,6 +346,8 @@ local function closeBox(why)
   box:Hide()
   bar:Hide()
   deadline, barMode = nil, nil
+  if combatShown then box:EnableGamePadButton(true) end   -- the fight route lent the buttons to WoW's bindings
+  combatShown = false
   if why then note("box closed: " .. why) end
 end
 
@@ -341,16 +361,104 @@ local function setBoxChannel(ch)                       -- where the box sends; a
   box:SetTextColor(channelColor(ch))
 end
 
-local function openBox()
-  if box:IsShown() then return end                     -- already open: the tool adds to it
+local function showBox(text, channel)                  -- the visible box, with the text already in it
   placeBox()
-  setBoxChannel(DB.channel or { type = "SAY", sector = 1 })
+  setBoxChannel(channel or DB.channel or { type = "SAY", sector = 1 })
   setTip("", G("a") .. " Send     " .. G("b") .. " Drop")
-  box:SetText("")
+  box:SetText(text or "")
   box:Show()
   box:SetFocus()
+  box:SetCursorPosition(#(text or ""))
   if ind then ind:Hide() end
-  note("box open: " .. channelLabel(boxChannel))
+  note("box open: " .. channelLabel(boxChannel) .. (text and text ~= "" and (" (" .. #text .. " letters)") or ""))
+end
+
+-- The CATCHER (2026-12-07): the tool's letters first land in an invisible text field, and the box only appears
+-- with the whole text in it. The catcher takes no controller buttons (bags, B, A stay WoW's), and it takes the
+-- focus back if a window steals it while letters are still coming: letters typed while NO text field has focus
+-- are key presses, and "May I join the party" once opened the map, the group finder, talents... (02:38).
+local catcher = CreateFrame("EditBox", "WowVoiceCatcher", UIParent)
+catcher:SetAutoFocus(false)
+catcher:SetMaxLetters(255)
+catcher:SetFontObject(ChatFontNormal)
+catcher:SetSize(200, 20)
+catcher:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", 0, 0)
+catcher:SetAlpha(0)                                    -- shown (it must be, to have the focus), never seen
+catcher:Hide()
+local catching, catchSerial, catchSteals = false, 0, 0
+
+local function adoptCatch(why)                         -- the letters are in: show the box with them
+  if not catching then return false end
+  catching = false
+  local text = catcher:GetText() or ""
+  catcher:ClearFocus()
+  catcher:Hide()
+  note("caught " .. #text .. " letters (" .. why .. ")" .. (catchSteals > 0 and (", focus taken back " .. catchSteals .. "x") or ""))
+  if text ~= "" then showBox(text) end
+  return true
+end
+
+local function openBox()
+  if box:IsShown() then                                -- already open: the tool adds to it (focus first)
+    if not combatShown and not box:HasFocus() then box:SetFocus() end
+    return
+  end
+  if catching then return end
+  catching, catchSteals = true, 0
+  catchSerial = catchSerial + 1
+  local serial = catchSerial
+  catcher:SetText("")
+  catcher:Show()
+  catcher:SetFocus()
+  note("catching letters (box opens with them)")
+  C_Timer.After(4, function()                          -- the tool never typed (or never said it finished)
+    if catching and catchSerial == serial then adoptCatch("no end signal") end
+  end)
+end
+
+catcher:SetScript("OnTextChanged", function(self)
+  if not catching then return end
+  catchSerial = catchSerial + 1
+  local serial = catchSerial
+  C_Timer.After(1.2, function()                        -- normally F5/F6 come right after the last letter
+    if catching and catchSerial == serial then adoptCatch("quiet 1.2 s") end
+  end)
+end)
+catcher:SetScript("OnEditFocusLost", function(self)
+  if not catching or (WowVoiceRing and WowVoiceRing:IsShown()) then return end   -- (the ring took it: see openRing)
+  catchSteals = catchSteals + 1
+  if catchSteals <= 6 then self:SetFocus() end          -- a window took the focus: take it back (not forever)
+end)
+catcher:SetScript("OnEscapePressed", function()
+  if catching then catching = false; catcher:ClearFocus(); catcher:Hide(); note("catcher: Esc, dropped") end
+end)
+catcher:SetScript("OnEnterPressed", function() adoptCatch("Enter") end)
+
+-- Sending. WoW 12 blocks SendChatMessage from addon code during a fight (ADDON_ACTION_BLOCKED, 2026-12-07:
+-- six messages lost in Deadmines). Dictations made in a fight go the fight route (secure macro, below); a text
+-- that was already waiting when the fight started can't: it is HELD and sent the moment the fight ends.
+local sending, sendBlocked = false, false              -- set by ADDON_ACTION_BLOCKED during our own call
+local held = {}                                        -- { text =, ch = } each, waiting for the fight to end
+
+local function sendNow(text, ch)
+  sending, sendBlocked = true, false
+  local ok, err
+  if ch.type == "BN_WHISPER" then
+    ok, err = pcall(BNSendWhisper, ch.target, text)
+  elseif ch.type == "WHISPER" or ch.type == "CHANNEL" then
+    ok, err = pcall(SendChatMessage, text, ch.type, nil, ch.target)
+  else
+    ok, err = pcall(SendChatMessage, text, ch.type)
+  end
+  sending = false
+  if ok and sendBlocked then return false, "BLOCKED by WoW" end
+  return ok, err
+end
+
+local function holdForFight(text, ch)
+  table.insert(held, { text = text, ch = ch })
+  closeBox("held until the fight ends")
+  say("|cffffd100In a fight WoW doesn't let addons send this. It goes out when the fight ends:|r " .. text)
 end
 
 local function sendBox(why)
@@ -358,21 +466,45 @@ local function sendBox(why)
   local text = strtrim((box:GetText() or ""):gsub("\n", " "))
   if text == "" then closeBox("empty"); return end
   local ch = boxChannel or DB.channel
+  if ch.type == "BATTLEGROUND" and BG_TYPE ~= "BATTLEGROUND" then ch = { type = BG_TYPE, sector = 2 } end
   if ch.type == "NONE" then say("no recipient picked: not sent"); closeBox("no recipient"); return end
-  local ok, err
   if ch.type == "BN_WHISPER" and not ch.target then
     say("|cffff8060" .. (ch.label or "that friend") .. " isn't in your Battle.net friends any more: not sent|r")
     closeBox("no Battle.net friend"); return
-  elseif ch.type == "BN_WHISPER" then
-    ok, err = pcall(BNSendWhisper, ch.target, text)
-  elseif ch.type == "WHISPER" or ch.type == "CHANNEL" then
-    ok, err = pcall(SendChatMessage, text, ch.type, nil, ch.target)
-  else
-    ok, err = pcall(SendChatMessage, text, ch.type)
   end
-  note("sent (" .. why .. ") to " .. channelLabel(ch) .. (ok and "" or (" FAILED: " .. tostring(err))))
-  if ok then DB.channel = ch end                        -- (already the default; keeps it after a failed pick)
-  closeBox()
+  if InCombatLockdown() then                           -- don't even try: WoW would block it and show its error
+    note("send (" .. why .. ") to " .. channelLabel(ch) .. " in a fight: held")
+    holdForFight(text, ch)
+    return
+  end
+  local ok, err = sendNow(text, ch)
+  note((ok and "sent (" or "NOT sent (") .. why .. ") to " .. channelLabel(ch) .. " [" .. ch.type .. "]"
+       .. (ok and "" or (": " .. tostring(err))))
+  if ok then
+    DB.channel = ch                                     -- (already the default; keeps it after a failed pick)
+    closeBox()
+  elseif err == "BLOCKED by WoW" then                   -- blocked outside a fight (a boss encounter?): keep it
+    setTip("|cffff8060WoW blocked it|r", G("a") .. " Try again     " .. G("b") .. " Drop")
+  else
+    closeBox()
+  end
+end
+
+local function sendHeld()                              -- the fight is over (PLAYER_REGEN_ENABLED)
+  local h = table.remove(held, 1)
+  if not h then return end
+  local ok, err = sendNow(h.text, h.ch)
+  note((ok and "sent held text to " or "held text NOT sent to ") .. channelLabel(h.ch) .. (ok and "" or (": " .. tostring(err))))
+  if ok then
+    say("sent after the fight to " .. channelLabel(h.ch) .. ": " .. h.text)
+  elseif not box:IsShown() then                         -- /say and channels need a button press: one A does it
+    showBox(h.text, h.ch)
+    setTip("|cffffd100Fight over|r", G("a") .. " Send     " .. G("b") .. " Drop")
+  else                                                  -- the box is busy: keep it for the next fight's end
+    table.insert(held, 1, h)
+    return
+  end
+  if held[1] then C_Timer.After(1.5, sendHeld) end      -- the next one (WoW throttles a burst of lines)
 end
 
 box:SetScript("OnEnterPressed", function() sendBox("enter") end)
@@ -403,7 +535,7 @@ bar:SetScript("OnUpdate", function()
   spark:SetShown(f > 0.01)
   local e = f < 0.3 and (1 - f / 0.3) or 0              -- gold, warming to ember red in the last 30 %
   bar:SetStatusBarColor(1, 0.78 - 0.42 * e, 0.22 - 0.07 * e)
-  tipText:SetText(("|cffffd100Sending in %.1f s|r     "):format(left) .. KEYS)
+  tipText:SetText(("|cffffd100Sending in %.1f s|r     "):format(left) .. keysHint())
 end)
 
 local function startCountdown()
@@ -411,13 +543,13 @@ local function startCountdown()
   if DB.mode == "wait" then
     barMode = "wait"
     bar:Hide()
-    setTip("|cff5ee05eReady|r", KEYS)
+    setTip("|cff5ee05eReady|r", keysHint())
     return
   else
     total = DB.countdown
     deadline, barMode = GetTime() + total, "countdown"
     bar:SetValue(1)
-    setTip("|cffffd100Sending in 0.0 s|r", KEYS, "|cffffd100Sending in 00.0 s|r")
+    setTip("|cffffd100Sending in 0.0 s|r", keysHint(), "|cffffd100Sending in 00.0 s|r")
   end
   bar:Show()
 end
@@ -1010,20 +1142,39 @@ local function draw()
   title:SetText(level == "top" and "" or (level == "Recent" and "Recent People" or level == "World" and "World Chats" or level))
 end
 
+-- In a fight the wheel shows the lists as they were when the fight started: WoW's secure side (the fight route)
+-- knows only those (wheelSync.sync writes them into it out of a fight), and both must agree on what a slot holds.
+-- wheelSync: frozen (lists per level), tookFocus, attr (what secRing holds), sync() and pick() (fight route, below)
+local wheelSync = { frozen = {}, tookFocus = false, attr = {},
+                    levels = { "top", "Whisper", "Friends", "Recent", "World", "Options", "Commands" } }
+local function ringEntries(lv)
+  if InCombatLockdown() and wheelSync.frozen[lv] then return wheelSync.frozen[lv] end
+  return lv == "top" and topEntries() or subEntries(lv)
+end
+
 local function flash(msg) end                          -- (the status line sat on top of the card: removed)
 
 local function openRing()
   note(string.format("ring: IsInGroup=%s members=%s party1=%s raid=%s guild=%s", tostring(IsInGroup and IsInGroup()),
        tostring(GetNumGroupMembers and GetNumGroupMembers()), tostring(UnitExists("party1")), tostring(IsInRaid()), tostring(IsInGuild())))
   layout()
-  level, entries, highlight = "top", topEntries(), nil
+  level, entries, highlight = "top", ringEntries("top"), nil
+  if box:IsShown() and box:HasFocus() then             -- the wheel's keys must reach the bindings (fight route)
+    box:ClearFocus(); wheelSync.tookFocus = true
+  end
   flash("Now: " .. channelLabel(DB.channel))
   draw()
   ring:Show()
   if hintSway then hintSway:Play() end
 end
 
-local function closeRing() ring:Hide(); highlight = nil end
+local function closeRing()
+  ring:Hide(); highlight = nil
+  if wheelSync.tookFocus then
+    wheelSync.tookFocus = false
+    if box:IsShown() and not combatShown then box:SetFocus() end
+  end
+end
 
 local function highlightSlot(i)
   if not ring:IsShown() or i > 8 then return end
@@ -1044,12 +1195,12 @@ local function pick()                                  -- the tool picked the hi
   note("pick " .. level .. ": " .. tostring(e[1]))
   if e[3] == "back" then
     level = level == "Commands" and "Options" or "top"
-    entries = level == "top" and topEntries() or subEntries(level)
+    entries = ringEntries(level)
     flash("")
     draw()
   elseif e[3] == "sub" then
     if e[2] == "Friends" then requestFriends() end
-    level, entries = e[2], subEntries(e[2])
+    level, entries = e[2], ringEntries(e[2])
     local empty = true
     for i = 1, 7 do if entries[i] then empty = false end end
     flash(empty and "|cffff8060(nobody yet)|r" or "")
@@ -1060,7 +1211,8 @@ local function pick()                                  -- the tool picked the hi
     ch.sector = level == "top" and highlightIndex or SECTOR[level]
     DB.channel = ch                                    -- the pick is the new default (disabled ones too:
     flash("Now: " .. channelLabel(ch))                  -- WoW then says why it can't send)
-    if box:IsShown() then setBoxChannel(ch); fitBox() end   -- a waiting text goes there too (R4 never sends it)
+    if box:IsShown() and not combatShown then setBoxChannel(ch); fitBox() end   -- a waiting text goes there too
+    if wheelSync.pick then wheelSync.pick(ch) end                 -- the fight route follows (WoW's secure side saw the pick too)
     if ind:IsShown() then indicatorDestination() end
     draw()
   elseif e[3] == "command" then
@@ -1101,14 +1253,33 @@ if BNSendWhisper then
 end
 
 ------------------------------------------------------------------ signals
-local CS = { F1 = openRing, F2 = closeRing, F3 = pick, F4 = openBox, F5 = startCountdown,
-             F6 = function() if correctionOpen() then corr:Hide() end sendBox("tool") end,
-             F7 = function() openCorrection() end, F8 = replaceBegin, F9 = replaceDone,
+-- F5/F6/F7 follow the typed text: the catcher hands it to the box first. The fight route has no correction menu
+-- (its text lives in WoW's secure buttons, which our code can't change in a fight).
+local function inFightRoute(what)
+  if combatShown then note(what .. ": not in the fight route") end
+  return combatShown
+end
+local CS = { F1 = openRing, F2 = closeRing, F3 = pick, F4 = openBox,
+             F5 = function() adoptCatch("F5"); startCountdown() end,
+             F6 = function() adoptCatch("F6"); if correctionOpen() then corr:Hide() end sendBox("tool") end,
+             F7 = function() adoptCatch("F7"); if not inFightRoute("correction") then openCorrection() end end,
+             -- A word said again, but no correction menu is open (the app can't know: its text went into another
+             -- text field, 2026-12-11): the letters must still land somewhere, never in WoW as key presses.
+             F8 = function()
+               if inFightRoute("word again") then return end
+               replaceBegin()
+               if not correctionOpen() then note("word again without the menu: a new text"); openBox() end
+             end,
+             F9 = function()
+               if combatShown then return end
+               if correctionOpen() then replaceDone()
+               elseif adoptCatch("F9") and box:IsShown() then setTip("|cff5ee05eReady|r", KEYS) end
+             end,
              F10 = function() indicate("listen") end, F11 = function() indicate("work") end,
              F12 = function() indicate(nil) end }
 local SH = {}
 for i = 1, 8 do SH["F" .. i] = function() highlightSlot(i) end end
--- Shift+F9 = hello: the tool runs (it says so a few times after every login and /reload; the first one counts)
+-- Shift+F9 is still accepted from older apps that send a startup signal.
 local helloSeen = false
 SH.F9 = function()
   if helloSeen then return end
@@ -1128,22 +1299,346 @@ local function onSignal(map, key, via)
 end
 
 -- our box has focus: the keys arrive here
-box:SetScript("OnKeyDown", function(_, key)
+local function focusedSignal(_, key)
   if IsShiftKeyDown() and IsControlKeyDown() then onSignal(CS, key, "box")
   elseif IsShiftKeyDown() then onSignal(SH, key, "box") end
-end)
+end
+box:SetScript("OnKeyDown", focusedSignal)
+catcher:SetScript("OnKeyDown", focusedSignal)         -- F5/F6/F7 arrive here while the catcher has the focus
 
--- nothing has focus: override bindings to hidden buttons (a key binding click is a hardware event)
+------------------------------------------------------------------ the fight route (2026-12-07)
+-- In a fight WoW 12 blocks SendChatMessage from addon code, but MACROS may still chat (Blizzard, 2026-03: during a
+-- boss encounter only group chat and whispers to people in the instance). So in a fight a dictation becomes a
+-- macro line that WoW runs as its own code, the way GamepadSuite's chat keyboard sends (it works on this client):
+--   Ctrl+Shift+F4 clicks secBegin. Its restricted (secure) code, in a fight, binds the keys the tool types (a-z,
+--   A-Z, digits, punctuation, space) to secKey; each letter appends to secKey's text and writes "<slash> text"
+--   into secSend's macro. A, or the tool's Ctrl+Shift+F6, clicks secSend: WoW runs the line (/p, /ra, /i, /g,
+--   /s, /w Name, /N). B or Esc drops it. Then the keys are WoW's own again.
+-- Our ordinary code only SHOWS the text in the box (read-only, no focus, the pad buttons go to those bindings).
+-- The wheel's keys (Shift+F1-8 highlight, Ctrl+Shift+F1/F2/F3 open/close/pick) click secRing, whose secure code
+-- follows the wheel and moves the route's destination on a pick, in a fight too (2026-12-07: answering a friend in
+-- a fight went to Party, the destination from before the fight). wheelSync.sync copies the wheel's lists into it out of
+-- a fight; in a fight the wheel shows those same lists (frozen).
+-- Limits: no correction menu / Y edit; Battle.net whispers have no chat command (held until the fight ends).
+-- /deckme fighttest = use this route out of a fight too (to try it without fighting).
+local SLASH = { SAY = "/s ", YELL = "/y ", PARTY = "/p ", RAID = "/ra ", RAID_WARNING = "/rw ", INSTANCE_CHAT = "/i ",
+                BATTLEGROUND = "/i ", GUILD = "/g ", OFFICER = "/o " }
+local function slashFor(ch)
+  if not ch then return nil end
+  if SLASH[ch.type] then return SLASH[ch.type] end
+  if ch.type == "WHISPER" and ch.target and ch.target ~= "" then return "/w " .. ch.target .. " " end
+  if ch.type == "CHANNEL" and tonumber(ch.target) then return "/" .. ch.target .. " " end
+  return nil                                           -- Battle.net whisper, "(nobody)"
+end
+
+-- the keys the tool types (service/vkeyboard.py, US layout): WoW key name -> character ("|" is left out: it is
+-- WoW's escape character in chat lines)
+local TYPED = { { "SPACE", " " }, { "SHIFT-SPACE", " " } }
+for c in ("abcdefghijklmnopqrstuvwxyz"):gmatch(".") do
+  table.insert(TYPED, { c:upper(), c })
+  table.insert(TYPED, { "SHIFT-" .. c:upper(), c:upper() })
+end
+do
+  local plain, shifted = "1234567890-=[];',./`", "!@#$%^&*()_+{}:\"<>?~"
+  for i = 1, #plain do
+    table.insert(TYPED, { plain:sub(i, i), plain:sub(i, i) })
+    table.insert(TYPED, { "SHIFT-" .. plain:sub(i, i), shifted:sub(i, i) })
+  end
+end
+
+local secBegin, secKey, secSend, secRing             -- made out of a fight (see makeSecure)
+local resetFightRoute                                  -- (defined after bindKeys)
+local secChannel                                       -- the destination the secure buttons hold now
+
+local function syncFightRoute()                        -- out of a fight: the current destination into secKey
+  if not secKey or InCombatLockdown() then return end
+  local ch = DB and DB.channel
+  local slash = slashFor(ch)
+  local ok = secKey:GetAttribute("prefix") == slash or pcall(secKey.SetAttribute, secKey, "prefix", slash)
+  if ok then secChannel = slash and ch or nil end
+  -- the correction menu is open: Ctrl+Shift+F8 (word again) belongs to it, not to the fight route
+  if secBegin then secBegin:SetAttribute("menu", correctionOpen() and 1 or nil) end
+end
+
+-- Did WoW really send it? Our own line comes back as a chat event (whispers as *_INFORM). LOG ONLY: the check
+-- cried wolf in game (2026-12-07: "didn't show your message" for lines people did get), so it says nothing on screen.
+local echoWait
+local function expectEcho(text, where)
+  local id = {}
+  echoWait = { text = text, id = id }
+  C_Timer.After(3, function()
+    if echoWait and echoWait.id == id then
+      local unreadable = echoWait.unreadable
+      echoWait = nil
+      note("fight route: no echo within 3 s to " .. where .. (unreadable and " (chat was unreadable)" or ""))
+    end
+  end)
+end
+local function seeEcho(event, msg, sender)
+  if not echoWait then return end
+  local ok, same = pcall(function()                    -- (chat text can be a "secret" value in WoW 12 fights)
+    return strtrim(msg) == echoWait.text
+           and (event:find("INFORM") or short(sender) == UnitName("player"))
+  end)
+  if not ok then echoWait.unreadable = true
+  elseif same then note("fight route: WoW confirmed the message (" .. event .. ")"); echoWait = nil
+  elseif not echoWait.logged then
+    echoWait.logged = true
+    pcall(function() note("fight route: other chat line " .. event .. " from " .. tostring(sender)) end)
+  end
+end
+
+-- the wheel's lists into secRing (out of a fight; not while the wheel is open): per level and slot "kind-L-N" =
+-- back / sub / dest / other, "sub-L-N" = the level it opens, "dest-L-N" = its chat command ("" = none)
+function wheelSync.sync()
+  if not secRing or not DB or InCombatLockdown() or ring:IsShown() then return end
+  local snap = {}
+  for _, lv in ipairs(wheelSync.levels) do
+    local e = lv == "top" and topEntries() or subEntries(lv)
+    snap[lv] = e
+    for i = 1, 8 do
+      local x, v = e[i], { kind = false, sub = false, dest = false }
+      if x then
+        if x[3] == "back" then v.kind = "back"
+        elseif x[3] == "sub" then v.kind, v.sub = "sub", x[2]
+        elseif x[3] == "channel" then v.kind, v.dest = "dest", slashFor(x[2]) or ""
+        else v.kind = "other" end
+      end
+      for name, value in pairs(v) do
+        local a = name .. "-" .. lv .. "-" .. i
+        if wheelSync.attr[a] ~= value then secRing:SetAttribute(a, value or nil); wheelSync.attr[a] = value end
+      end
+    end
+  end
+  wheelSync.frozen = snap
+end
+
+-- after a wheel pick (pick() above). Out of a fight the route simply takes the new destination; in a fight
+-- secRing's secure code has already moved it, if it saw the pick (the wheel's keys reach it as bindings).
+function wheelSync.pick(ch)
+  if not secKey then return end
+  if not InCombatLockdown() then syncFightRoute(); return end
+  local p = secKey:GetAttribute("prefix")
+  if p == slashFor(ch) then
+    secChannel = p and ch or nil
+    note("fight route now to " .. (p and channelLabel(ch) or "(no chat command: held until the fight ends)"))
+  else
+    note("fight route: the secure side missed this pick, still " .. channelLabel(secChannel))
+  end
+  if combatShown then
+    setBoxChannel(secChannel or ch); fitBox()
+    if not secChannel then setTip("|cffffd100Sent when the fight ends|r", KEYS_FIGHT) end
+  end
+end
+
+local function showFightText(text)                    -- read-only box for the fight route
+  if box:IsShown() and not combatShown then            -- a text from before the fight still waits: keep it
+    local waiting = strtrim((box:GetText() or ""):gsub("\n", " "))
+    if waiting ~= "" and boxChannel then holdForFight(waiting, boxChannel) end
+  end
+  if not box:IsShown() then
+    placeBox()
+    setBoxChannel(secChannel or DB.channel)
+    box:SetText("")
+    box:Show()
+    setTip("|cffffd100In a fight|r", KEYS_FIGHT)
+  end
+  combatShown = true
+  box:ClearFocus()                                     -- typed keys must reach the secure bindings, not the box
+  box:EnableGamePadButton(false)                       -- A / B must reach them too
+  box:SetText(text or "")
+  if ind then ind:Hide() end
+end
+
+local function makeSecure()
+  if secBegin or InCombatLockdown() then return end
+  local bindLines, clearLines = {}, {}
+  for i, k in ipairs(TYPED) do
+    table.insert(bindLines, ('self:SetBinding(true, %q, "CLICK WowVoiceSecKey:k%d")'):format(k[1], i))
+    table.insert(clearLines, ('self:SetBinding(true, %q, nil)'):format(k[1]))
+  end
+  secSend = CreateFrame("Button", "WowVoiceSecSend", UIParent, "SecureActionButtonTemplate")
+  secSend:RegisterForClicks("AnyDown")                 -- as GamepadSuite's chat sender (Core/AdapterKeyboard.lua)
+  secSend:SetAttribute("useOnKeyDown", true)
+  secSend:SetAttribute("type", "macro")
+  secSend:SetAttribute("macrotext", "")
+
+  secKey = CreateFrame("Button", "WowVoiceSecKey", UIParent, "SecureHandlerClickTemplate")
+  secKey:RegisterForClicks("AnyDown")
+  for i, k in ipairs(TYPED) do if k[2] ~= "|" then secKey:SetAttribute("ch-k" .. i, k[2]) end end
+  SecureHandlerSetFrameRef(secKey, "send", secSend)
+  secKey:SetAttribute("_onclick", [[
+    local c = self:GetAttribute("ch-" .. button)
+    if not c then return end
+    local p = self:GetAttribute("prefix") or ""
+    local t = (self:GetAttribute("text") or "") .. c
+    if #p + #t > 255 then return end
+    self:SetAttribute("text", t)
+    self:GetFrameRef("send"):SetAttribute("macrotext", p .. t)
+  ]])
+
+  -- the wheel, mirrored: clicks "open"/"close"/"pick"/"1".."8" (the tool's ring keys, bound in bindKeys)
+  secRing = CreateFrame("Button", "WowVoiceSecRing", UIParent, "SecureHandlerClickTemplate")
+  secRing:RegisterForClicks("AnyDown")
+  SecureHandlerSetFrameRef(secRing, "key", secKey)
+  SecureHandlerSetFrameRef(secRing, "send", secSend)
+  secRing:SetAttribute("_onclick", [[
+    if button == "open" or button == "close" then
+      self:SetAttribute("level", "top")
+      self:SetAttribute("hl", nil)
+      return
+    end
+    local n = tonumber(button)
+    if n then self:SetAttribute("hl", n) return end
+    if button ~= "pick" then return end
+    local level, hl = self:GetAttribute("level") or "top", self:GetAttribute("hl")
+    self:SetAttribute("hl", nil)
+    if not hl then return end
+    local kind = self:GetAttribute("kind-" .. level .. "-" .. hl)
+    if kind == "back" then
+      self:SetAttribute("level", level == "Commands" and "Options" or "top")
+    elseif kind == "sub" then
+      self:SetAttribute("level", self:GetAttribute("sub-" .. level .. "-" .. hl) or "top")
+    elseif kind == "dest" then
+      local p = self:GetAttribute("dest-" .. level .. "-" .. hl)
+      if p == "" then p = nil end
+      local k = self:GetFrameRef("key")
+      k:SetAttribute("prefix", p)
+      local t = k:GetAttribute("text") or ""
+      if t ~= "" then self:GetFrameRef("send"):SetAttribute("macrotext", p and (p .. t) or "") end
+      self:SetAttribute("level", "top")
+    elseif kind then
+      self:SetAttribute("level", "top")                   -- an option or command: the wheel closes
+    end
+  ]])
+
+  secBegin = CreateFrame("Button", "WowVoiceSecBegin", UIParent, "SecureHandlerClickTemplate")
+  secBegin:RegisterForClicks("AnyDown")
+  SecureHandlerSetFrameRef(secBegin, "key", secKey)
+  SecureHandlerSetFrameRef(secBegin, "send", secSend)
+  secBegin:SetAttribute("finish", table.concat(clearLines, "\n") .. [[
+    self:SetBinding(true, "PAD1", nil)
+    self:SetBinding(true, "PAD2", nil)
+    self:SetBinding(true, "ESCAPE", nil)
+    self:SetBinding(true, "CTRL-SHIFT-F6", "CLICK WowVoiceCTRLSHIFTF6:LeftButton")
+    self:SetAttribute("capturing", nil)
+    self:GetFrameRef("key"):SetAttribute("text", "")
+    self:GetFrameRef("send"):SetAttribute("macrotext", "")
+  ]])
+  secBegin:SetAttribute("_onclick", [[
+    if button == "drop" then
+      if self:GetAttribute("capturing") then self:RunAttribute("finish") end
+      return
+    end
+    if button == "word" and self:GetAttribute("menu") then return end   -- the word goes to the correction menu
+    if self:GetAttribute("capturing") then return end      -- letters are coming in already: the tool adds to them
+    if not (PlayerInCombat() or self:GetAttribute("force")) then return end
+    local k = self:GetFrameRef("key")
+    if not k:GetAttribute("prefix") then return end         -- no chat command for this destination
+    k:SetAttribute("text", "")
+    self:GetFrameRef("send"):SetAttribute("macrotext", "")
+    self:SetAttribute("capturing", 1)
+    self:SetBinding(true, "CTRL-SHIFT-F6", "CLICK WowVoiceSecSend:LeftButton")
+    self:SetBinding(true, "PAD1", "CLICK WowVoiceSecSend:LeftButton")
+    self:SetBinding(true, "PAD2", "CLICK WowVoiceSecBegin:drop")
+    self:SetBinding(true, "ESCAPE", "CLICK WowVoiceSecBegin:drop")
+  ]] .. table.concat(bindLines, "\n"))
+  -- A with no text: just end. After the macro ran: give the keys back. (WoW runs the after-part ONLY when the
+  -- before-part returns a message: without it the route stayed open and every new dictation was added to the
+  -- previous text until B, 2026-12-07.)
+  SecureHandlerWrapScript(secSend, "OnClick", secBegin, [[
+    if (control:GetFrameRef("key"):GetAttribute("text") or "") == "" then
+      control:RunAttribute("finish")
+      return false
+    end
+    return nil, "sent"
+  ]], [[ control:RunAttribute("finish") ]])
+
+  -- what our ordinary code does around those clicks (only showing and logging)
+  secBegin:HookScript("OnClick", function(self, button)
+    if button == "drop" then
+      if combatShown then closeBox("B (fight route)") end
+    elseif self:GetAttribute("capturing") then
+      note((button == "word" and "C-S-F8" or "C-S-F4") .. " via binding: fight route to " .. channelLabel(secChannel))
+      showFightText(secKey:GetAttribute("text"))
+    else
+      onSignal(CS, button == "word" and "F8" or "F4", "binding")
+    end
+  end)
+  local fightText = ""
+  secKey:HookScript("OnClick", function(self)
+    fightText = self:GetAttribute("text") or ""
+    if combatShown then box:SetText(fightText) end
+  end)
+  secSend:HookScript("PostClick", function()
+    C_Timer.After(0, function() resetFightRoute("still open after a send") end)   -- safety net (out of a fight)
+    if not combatShown then return end
+    local text = strtrim(fightText)
+    fightText = ""
+    if text ~= "" and not secChannel then              -- picked a Battle.net friend mid-way: no chat command
+      note("fight route: no chat command for " .. channelLabel(DB.channel) .. ", held")
+      holdForFight(text, DB.channel)
+    elseif text ~= "" then
+      note("fight route: WoW ran the line to " .. channelLabel(secChannel) .. " (" .. #text .. " letters)")
+      expectEcho(text, channelLabel(secChannel))
+    else
+      note("fight route: A with no text, ended")
+    end
+    closeBox()
+  end)
+  local RING_SIGNAL = { open = { CS, "F1" }, close = { CS, "F2" }, pick = { CS, "F3" } }
+  for i = 1, 8 do RING_SIGNAL[tostring(i)] = { SH, "F" .. i } end
+  secRing:HookScript("OnClick", function(_, button)    -- after its secure code: our ordinary wheel
+    local sig = RING_SIGNAL[button]
+    if sig then onSignal(sig[1], sig[2], "binding") end
+  end)
+  local function syncSecure()                          -- (a failing wheel copy must not stop the bindings)
+    syncFightRoute()
+    local ok, err = pcall(wheelSync.sync)
+    if not ok and not wheelSync.failed then wheelSync.failed = true; note("wheel copy failed: " .. tostring(err)) end
+  end
+  syncSecure()
+  C_Timer.NewTicker(1, syncSecure)                      -- keeps destination + wheel current until a fight starts
+  note("fight route ready (" .. #TYPED .. " keys)")
+end
+
+-- nothing has focus: override bindings to hidden buttons (a key binding click is a hardware event). The owner of
+-- the bindings is secBegin, so its secure code can swap keys in a fight (Ctrl+Shift+F4 itself clicks secBegin).
 local owner = CreateFrame("Frame")
 local function bindKeys()
+  makeSecure()
+  local bindOwner = secBegin or owner                  -- (a /reload in a fight: the plain owner until it ends)
+  if secBegin then ClearOverrideBindings(owner) end
   for map, prefix in pairs({ [CS] = "CTRL-SHIFT-", [SH] = "SHIFT-" }) do
     for key in pairs(map) do
       local name = "WowVoice" .. prefix:gsub("%-", "") .. key
       local b = _G[name] or CreateFrame("Button", name, UIParent)
       b:SetScript("OnClick", function() onSignal(map, key, "binding") end)
-      SetOverrideBindingClick(owner, true, prefix .. key, name)
+      local ringButton = secRing and (map == CS and ({ F1 = "open", F2 = "close", F3 = "pick" })[key]
+                                      or map == SH and tonumber(key:sub(2)) and tonumber(key:sub(2)) <= 8 and key:sub(2))
+      if map == CS and key == "F4" and secBegin then
+        SetOverrideBindingClick(bindOwner, true, prefix .. key, "WowVoiceSecBegin")
+      elseif map == CS and key == "F8" and secBegin then
+        SetOverrideBindingClick(bindOwner, true, prefix .. key, "WowVoiceSecBegin", "word")
+      elseif ringButton then
+        SetOverrideBindingClick(bindOwner, true, prefix .. key, "WowVoiceSecRing", ringButton)
+      else
+        SetOverrideBindingClick(bindOwner, true, prefix .. key, name)
+      end
     end
   end
+end
+
+-- Out of a fight our ordinary code may put the keys back itself, if the secure route is somehow still open.
+resetFightRoute = function(why)
+  if not secBegin or InCombatLockdown() or not secBegin:GetAttribute("capturing") then return end
+  ClearOverrideBindings(secBegin)
+  secBegin:SetAttribute("capturing", nil)
+  secKey:SetAttribute("text", "")
+  secSend:SetAttribute("macrotext", "")
+  bindKeys()
+  if combatShown then closeBox() end
+  note("fight route reset: " .. why)
 end
 
 ------------------------------------------------------------------ voice context
@@ -1362,6 +1857,7 @@ function firstHint.show(force)
 end
 
 ------------------------------------------------------------------ events
+local nextActionLog = {}
 owner:RegisterEvent("ADDON_LOADED")
 owner:RegisterEvent("PLAYER_LOGOUT")
 owner:RegisterEvent("QUEST_LOG_UPDATE")
@@ -1370,14 +1866,35 @@ owner:RegisterEvent("MERCHANT_UPDATE")
 owner:RegisterEvent("PLAYER_LOGIN")
 owner:RegisterEvent("ADDON_ACTION_BLOCKED")
 owner:RegisterEvent("ADDON_ACTION_FORBIDDEN")
+pcall(owner.RegisterEvent, owner, "MACRO_ACTION_BLOCKED")        -- (the fight route sends as a macro)
+pcall(owner.RegisterEvent, owner, "MACRO_ACTION_FORBIDDEN")
+if DisplayInterfaceActionBlockedMessage then           -- WoW's "Interface action failed because of an AddOn"
+  hooksecurefunc("DisplayInterfaceActionBlockedMessage", function() note("WoW showed: interface action failed") end)
+end
+owner:RegisterEvent("PLAYER_REGEN_DISABLED")
+owner:RegisterEvent("PLAYER_REGEN_ENABLED")
 for _, ev in ipairs({ "CHAT_MSG_WHISPER", "CHAT_MSG_WHISPER_INFORM", "CHAT_MSG_BN_WHISPER", "CHAT_MSG_BN_WHISPER_INFORM", "CHAT_MSG_SAY", "CHAT_MSG_YELL",
                       "CHAT_MSG_PARTY", "CHAT_MSG_PARTY_LEADER", "CHAT_MSG_RAID", "CHAT_MSG_RAID_LEADER",
                       "CHAT_MSG_GUILD", "GROUP_ROSTER_UPDATE", "PLAYER_TARGET_CHANGED", "FRIENDLIST_UPDATE", "GUILD_ROSTER_UPDATE" }) do
   owner:RegisterEvent(ev)
 end
+for _, ev in ipairs({ "CHAT_MSG_INSTANCE_CHAT", "CHAT_MSG_INSTANCE_CHAT_LEADER", "CHAT_MSG_BATTLEGROUND",
+                      "CHAT_MSG_BATTLEGROUND_LEADER", "CHAT_MSG_CHANNEL", "CHAT_MSG_RAID_WARNING", "CHAT_MSG_OFFICER" }) do
+  pcall(owner.RegisterEvent, owner, ev)            -- battleground chat fills Recent too (names differ per client)
+end
 owner:SetScript("OnEvent", function(self, event, a1, a2, ...)
-  if event == "ADDON_ACTION_BLOCKED" or event == "ADDON_ACTION_FORBIDDEN" then
-    note(event .. ": " .. tostring(a1) .. " " .. tostring(a2))
+  if event:find("^CHAT_MSG_") then seeEcho(event, a1, a2) end      -- the fight route's own line coming back
+  if event:find("_ACTION_BLOCKED$") or event:find("_ACTION_FORBIDDEN$") then
+    if sending then sendBlocked = true end             -- our own SendChatMessage: sendNow() reports it
+    if not DB then return end
+    local action = event .. ": " .. tostring(a1) .. " " .. tostring(a2)
+                   .. (InCombatLockdown() and " (in a fight)" or "") .. (sending and " (our own send)" or "")
+    local now = GetTime()
+    -- A blocked gamepad action can repeat as the popup changes focus. Keep the earlier log entries.
+    if now < (nextActionLog[action] or 0) then return end
+    nextActionLog[action] = now + 5
+    local stack = debugstack(2, 16, 8)
+    note(action .. (stack and stack ~= "" and " | " .. stack:gsub("\n", " / ") or ""))
   elseif event == "ADDON_LOADED" and a1 == "MySteamDeckGetsMe" then
     WowVoiceDB = WowVoiceDB or {}
     for k, v in pairs(DEFAULTS) do if WowVoiceDB[k] == nil then WowVoiceDB[k] = v end end
@@ -1401,12 +1918,6 @@ owner:SetScript("OnEvent", function(self, event, a1, a2, ...)
       if C_GuildInfo and C_GuildInfo.GuildRoster then pcall(C_GuildInfo.GuildRoster) elseif GuildRoster then pcall(GuildRoster) end
     end
     say("v" .. VERSION .. " ready · double-press & hold R4 = ring · /wowvoice")
-    C_Timer.After(90, function()                       -- the tool says hello within a minute of every UI load
-      if not helloSeen then
-        say("|cffff8060no contact with the My Steam Deck Gets Me tool.|r Is it installed and running? (Desktop Mode: "
-            .. "systemctl --user status my-steam-deck-gets-me)")
-      end
-    end)
     if not DB.ctx then                                 -- first start: the app knows nothing of this game yet
       setOutdated("never saved")
       firstHint.armed = true                           -- shown once friends, guild and quests have loaded
@@ -1416,10 +1927,26 @@ owner:SetScript("OnEvent", function(self, event, a1, a2, ...)
     return
   elseif event == "CHAT_MSG_WHISPER" or event == "CHAT_MSG_WHISPER_INFORM" then
     remember(DB.whispers, a2)
+    if event == "CHAT_MSG_WHISPER" and a2 and a2 ~= "" then
+      DB.whisperFrom = short(a2)
+      note("whisper from " .. tostring(a2))
+    end
   elseif event == "CHAT_MSG_BN_WHISPER" or event == "CHAT_MSG_BN_WHISPER_INFORM" then   -- in or out, like WoW
     local id = select(11, ...)                         -- arg13 = the friend's Battle.net account ID
     local acc = id and C_BattleNet and C_BattleNet.GetAccountInfoByID and C_BattleNet.GetAccountInfoByID(id)
     if acc and acc.battleTag then remember(DB.whispers, "bn:" .. acc.battleTag) end
+    if event == "CHAT_MSG_BN_WHISPER" and acc and acc.battleTag then DB.whisperFrom = "bn:" .. acc.battleTag end
+    if event == "CHAT_MSG_BN_WHISPER" then note("Battle.net whisper from id " .. tostring(id) .. (acc and acc.battleTag and "" or " (friend not found)")) end
+  elseif event == "PLAYER_REGEN_DISABLED" then         -- a fight starts (still allowed to change secure buttons)
+    syncFightRoute()
+    pcall(wheelSync.sync)
+    if catching then note("fight started while catching letters") end
+  elseif event == "PLAYER_REGEN_ENABLED" then          -- the fight is over
+    if not secBegin then bindKeys() end                -- (a /reload in a fight made no secure buttons)
+    if not combatShown then resetFightRoute("fight over, nothing waiting") end
+    sendHeld()
+  elseif event == "CHAT_MSG_CHANNEL" or event == "CHAT_MSG_RAID_WARNING" or event == "CHAT_MSG_OFFICER" then
+    return                                             -- (only for the echo: channel talkers aren't "recent people")
   elseif event:find("^CHAT_MSG_") then
     remember(DB.recent, a2)
   elseif event == "GROUP_ROSTER_UPDATE" then
@@ -1459,6 +1986,16 @@ SlashCmdList.WOWVOICE = function(msg)
   local n = tonumber(msg:match("^size%s+(%d+)"))
   if n then DB.wheelSize = n; say("wheel size " .. n); if ring:IsShown() then layout(); draw() end return end
   if msg == "close" then closeRing(); closeBox() return end
+  if msg == "fighttest" then                           -- the fight route out of a fight, to try it safely
+    if InCombatLockdown() or not secBegin then say("not now (in a fight, or not ready)") return end
+    local on = not secBegin:GetAttribute("force")
+    secBegin:SetAttribute("force", on or nil)
+    syncFightRoute()
+    say("fight route test " .. (on and ("|cff5ee05eON|r: dictations now go out as a macro line to " .. channelLabel(secChannel)
+        .. " (A sends, B drops, no Edit). /deckme fighttest again to turn it off.") or "off"))
+    note("fight route test " .. (on and "on" or "off"))
+    return
+  end
   say("v" .. VERSION .. " · last channel: " .. channelLabel(DB.channel) .. " · mode " .. DB.mode ..
       (DB.mode == "countdown" and (" " .. DB.countdown .. " s") or "") .. ".  /wowvoice ring · close · size N · pos left|center|right")
 end
