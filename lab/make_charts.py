@@ -122,7 +122,7 @@ def chart_accuracy(t, mode):
 # 2. accuracy vs speed (fresh set) -----------------------------------------------------------------------------
 POINTS = [  # run, label, group (0 = ours shipped, 1 = existing tools, 2 = other setups we tested), label offset
     ("tc-unified-gpu+fix", "My Steam Deck Gets Me", 0, (8, -14)),
-    ("tc-unified-gpu-wowopen+fix", "the same, WoW running*", 0, (6, 12)),
+    ("tc-unified-gpu-wowopen+fix", "My Steam Deck Gets Me*", 0, (6, 12)),
     ("tc-unified-gpu", "Parakeet GPU, no names", 2, (8, 2)),
     ("tc-qwen17-gpu-ctx", "Qwen3-ASR 1.7B, GPU", 2, (8, -4)),
     ("qwen17-names", "Qwen3-ASR 1.7B, CPU", 2, (-6, 8)),
