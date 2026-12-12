@@ -85,16 +85,17 @@ SETUPS = [  # label, (lab run, fresh run, real run)
     ("My Steam Deck Gets Me\nParakeet on the GPU + names", ("tc-unified-gpu+fix", "tc-unified-gpu+fix", "ours-parakeet-gpu+fix")),
     ("Most accurate\nQwen3-ASR 1.7B on the GPU", ("tc-qwen17-gpu-ctx-big", "tc-qwen17-gpu-ctx", "ours-qwen-gpu-names")),
     ("NeMo on the CPU\nbeam search + name boosting", ("nemo-unified-beam4-big", "nemo-unified-beam4-big", "nemo-unified-beam4-names")),
-    ("Decktation's setup\nParakeet v3 on the CPU", ("decktation-exact-v3-q8-cpu",) * 3),
-    ("Voxpression's model\nWhisper base.en", ("vox-whisper-base-en", "vox-whisper-base-en", "voxpression-base-en")),
+    ("Decktation's model and engine\nParakeet v3, CPU, 21 Nov 2026", ("decktation-exact-v3-q8-cpu",) * 3),
+    ("Voxpression app 2.2.2\nfresh install, 11 Dec 2026", ("voxpression-2.2.2-app",) * 3),
+    ("Whisper base.en alone\nVoxpression's model, 21 Nov 2026", ("vox-whisper-base-en", "vox-whisper-base-en", "voxpression-base-en")),
 ]
 SETS = [("", "51 lab lines"), ("fresh", "28 fresh lines"), ("real", "14 real dictations")]
 
 
 def chart_accuracy(t, mode):
     data = [[scored(s, runs[i])["wer"] * 100 for i, (s, _) in enumerate(SETS)] for _, runs in SETUPS]
-    fig, ax = new_fig(t, 8.2, 5.6)
-    fig.subplots_adjust(left=0.29, right=0.97, top=0.79, bottom=0.08)
+    fig, ax = new_fig(t, 8.2, 6.5)
+    fig.subplots_adjust(left=0.33, right=0.97, top=0.82, bottom=0.07)
     n = len(SETUPS)
     ax.set_ylim(n - 0.5, -0.6)
     ax.set_xlim(0, 36)
@@ -121,15 +122,16 @@ def chart_accuracy(t, mode):
 # 2. accuracy vs speed (fresh set) -----------------------------------------------------------------------------
 POINTS = [  # run, label, group (0 = ours shipped, 1 = existing tools, 2 = other setups we tested), label offset
     ("tc-unified-gpu+fix", "My Steam Deck Gets Me", 0, (8, -14)),
+    ("tc-unified-gpu-wowopen+fix", "the same, WoW running*", 0, (6, 12)),
     ("tc-unified-gpu", "Parakeet GPU, no names", 2, (8, 2)),
     ("tc-qwen17-gpu-ctx", "Qwen3-ASR 1.7B, GPU", 2, (8, -4)),
     ("qwen17-names", "Qwen3-ASR 1.7B, CPU", 2, (-6, 8)),
     ("qwen06-names", "Qwen3-ASR 0.6B, CPU", 2, (8, 0)),
     ("nemo-unified-beam4-big", "NeMo + boosting, CPU", 2, (8, 6)),
-    ("sh-unified-int8", "sherpa-onnx, no names", 2, (8, 0)),
-    ("decktation-exact-v3-q8-cpu", "Decktation's setup", 1, (8, -2)),
-    ("vox-whisper-base-en", "Voxpression's model", 1, (8, 0)),
-    ("vox-whisper-base-en-names", "Voxpression's model + names", 1, (8, -10)),
+    ("sh-unified-int8", "sherpa-onnx, no names", 2, (-8, 4)),
+    ("decktation-exact-v3-q8-cpu", "Decktation's model and engine", 1, (6, 11)),
+    ("voxpression-2.2.2-app", "Voxpression app 2.2.2*", 1, (8, 2)),
+    ("vox-whisper-base-en", "Whisper base.en alone (Voxpression 2.2.2's model)*", 1, (8, 0)),
 ]
 GROUPS = ["My Steam Deck Gets Me", "Existing tools", "Other setups tested"]
 
@@ -150,7 +152,7 @@ def chart_speed(t, mode):
     ax.minorticks_off()
     ax.set_yticks(range(0, 24, 5))
     ax.set_yticklabels([f"{v} %" for v in range(0, 24, 5)])
-    ax.set_xlabel("Compute time per line (log scale, model loaded, WoW closed*)", color=t["text2"], fontsize=9)
+    ax.set_xlabel("Compute time per line (log scale, model loaded)", color=t["text2"], fontsize=9)
     ax.set_ylabel("Word error rate, 28 fresh lines", color=t["text2"], fontsize=9)
     for run, label, g, (dx, dy) in POINTS:
         s = scored("fresh", run)
@@ -161,7 +163,7 @@ def chart_speed(t, mode):
                     ha="left" if dx >= 0 else "right", fontsize=8.5,
                     color=t["text"] if g == 0 else t["text2"], fontweight="bold" if g == 0 else "normal")
     legend(ax, t, GROUPS)
-    fig.text(0.015, 0.015, "* Voxpression's model was timed with WoW running. Lower left is best.",
+    fig.text(0.015, 0.015, "* timed with WoW running; every other point with WoW closed. Lower left is best.",
              fontsize=8, color=t["muted"])
     title(fig, t, "Accuracy vs. speed", "Every point is one setup on the same 28 fresh recordings.")
     fig.savefig(OUT / f"speed-{mode}.png", facecolor=t["surface"])
